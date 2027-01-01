@@ -320,6 +320,7 @@ function setStatus(){
   let txt, cls = 'dot';
   if (S.err && !S.lastOk) { txt = S.err; cls = 'dot bad'; }
   else if (!S.pos) { txt = 'ממתין למיקום…'; cls = 'dot warn'; }
+  else if (S.err && (!S.lastOk || Date.now() - S.lastOk > 20000)) { txt = S.err; cls = 'dot warn'; }
   else {
     const age = S.lastOk ? Math.round((Date.now()-S.lastOk)/1000) : null;
     txt = n ? `${n} מטוסים בטווח · עודכן לפני ${age} שנ׳` : 'אין מטוסים שנקלטו בטווח כרגע';
@@ -627,10 +628,11 @@ function drawSky(){
   if (!gl.length){
     ctx.fillStyle = 'rgba(200,220,245,.75)';
     ctx.font = '600 14px system-ui,sans-serif';
-    ctx.fillText(S.pos ? 'אין מטוסים שנקלטו בטווח כרגע' : 'ממתין למיקום…', cx, cy + 52);
+    const bad = S.err && (!S.lastOk || Date.now() - S.lastOk > 20000);
+    ctx.fillText(!S.pos ? 'ממתין למיקום…' : bad ? 'לא מצליח לקרוא מטוסים כרגע' : 'אין מטוסים שנקלטו בטווח כרגע', cx, cy + 52);
     if (S.pos){
       ctx.font = '12px system-ui,sans-serif'; ctx.fillStyle = 'rgba(150,175,210,.8)';
-      ctx.fillText('הרשת קולטת עד 185 ק״מ. אפשר לרענן בעוד רגע.', cx, cy + 74);
+      ctx.fillText(bad ? 'ננסה שוב לבד בעוד רגע' : 'הרשת קולטת עד 185 ק״מ', cx, cy + 74);
     }
     return;
   }
@@ -805,11 +807,10 @@ function updateCard(){
     ['מרחק', fmtKm(g.d)],
     ['גובה', fmtAltM(g.altM)],
     ['מהירות', fmtSpeed(p.gs)],
-    ['בשמיים', Math.round(g.el) + '°'],
-    ['כיוון', Math.round(g.brg) + '° ' + dirName(g.brg)]
+    ['בשמיים', Math.round(g.el) + '°']
   ].map(([k, v]) => `<div class="stat">${k}<b>${v}</b></div>`).join('');
   const age = Math.max(0, Math.round((Date.now() - S.lastOk)/1000));
-  $('#cNote').textContent = `שידור חי מ־ADS-B · קרא לפני ${age} שנ׳${vs}`
+  $('#cNote').textContent = `בכיוון ${Math.round(g.brg)}° ${dirName(g.brg)} · שידור חי מ־ADS-B, קרא לפני ${age} שנ׳${vs}`
     + (g.el > 60 ? ' · כמעט ישר מעליך' : '');
   $('#cClose').style.display = S.selected ? 'grid' : 'none';
 }
@@ -818,7 +819,8 @@ function renderList(){
   if (S.mode !== 'list'){ return; }
   const gl = geomList();
   if (!gl.length){
-    box.innerHTML = `<p class="small" style="text-align:center;margin-top:40px">${S.pos ? 'אין מטוסים שנקלטו בטווח כרגע. נסה שוב בעוד חצי דקה.' : 'ממתין למיקום…'}</p>`;
+    const bad = S.err && (!S.lastOk || Date.now() - S.lastOk > 20000);
+    box.innerHTML = `<p class="small" style="text-align:center;margin-top:40px">${!S.pos ? 'ממתין למיקום…' : bad ? 'לא מצליח לקרוא מטוסים כרגע. ננסה שוב לבד בעוד רגע.' : 'אין מטוסים שנקלטו בטווח כרגע. נסה שוב בעוד חצי דקה.'}</p>`;
     return;
   }
   const az = viewAz();
