@@ -655,8 +655,15 @@ function drawSky(){
   }
   for (const m of onscreen) drawMarker(ctx, m.g, m.x, m.y, m.g.p.hex === S.selected);
   // edge arrows for planes outside the frame
+  const placed = [];
   for (const o of offscreen.slice(0, 8)){
-    const ex = clamp(o.x, 40, w-40), ey = clamp(o.y, 96, h-210);
+    let ex = clamp(o.x, 40, w-40), ey = clamp(o.y, 96, h-210);
+    for (let k = 0; k < 6; k++){
+      const clash = placed.find(q => Math.abs(q.x - ex) < 78 && Math.abs(q.y - ey) < 26);
+      if (!clash) break;
+      ey = clamp(clash.y + 27, 96, h-210);
+    }
+    placed.push({x: ex, y: ey});
     const ang = Math.atan2(o.y - cy, o.x - cx);
     ctx.save(); ctx.translate(ex, ey); ctx.rotate(ang);
     ctx.fillStyle = o.g.p.hex === S.selected ? 'rgba(251,191,36,.95)' : 'rgba(34,211,238,.8)';
