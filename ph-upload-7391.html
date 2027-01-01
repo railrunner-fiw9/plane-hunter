@@ -1,0 +1,962 @@
+<!DOCTYPE html>
+<html lang="he" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
+<meta name="theme-color" content="#050a18">
+<meta name="description" content="צייד מטוסים: תכוון את הטלפון לשמיים ותדע איזה מטוס אמיתי עובר מעליך עכשיו, מאיפה לאן.">
+<title>צייד מטוסים</title>
+<style>
+:root{
+  --bg:#050a18; --bg2:#0a1430; --ink:#eaf2ff; --dim:#8fa3c4; --line:rgba(120,160,220,.18);
+  --cyan:#22d3ee; --amber:#fbbf24; --green:#34d399; --red:#f87171; --violet:#a78bfa;
+  --card:rgba(9,18,38,.86);
+}
+*{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+html,body{margin:0;height:100%;background:var(--bg);color:var(--ink);
+  font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,"Noto Sans Hebrew","Arial Hebrew",Arial,sans-serif;
+  overscroll-behavior:none}
+body{overflow:hidden;touch-action:manipulation}
+button{font-family:inherit;color:inherit;background:none;border:0;cursor:pointer}
+#stage{position:fixed;inset:0;overflow:hidden}
+#cam{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;display:none;z-index:0;background:#000}
+#skybg{position:absolute;inset:0;z-index:1;
+  background:
+   radial-gradient(120% 80% at 50% 100%, #16243f 0%, #0a1430 45%, #050a18 100%),
+   linear-gradient(#03060f,#050a18)}
+canvas.lay{position:absolute;inset:0;width:100%;height:100%;z-index:2;display:block}
+#radar{display:none}
+/* ---------- top bar ---------- */
+#top{position:absolute;top:0;right:0;left:0;z-index:6;padding:calc(env(safe-area-inset-top) + 8px) 10px 8px;
+  display:flex;flex-direction:column;gap:7px;
+  background:linear-gradient(rgba(5,10,24,.92),rgba(5,10,24,.55) 70%,transparent)}
+.row{display:flex;align-items:center;gap:8px}
+.grow{flex:1}
+.seg{display:flex;background:rgba(255,255,255,.06);border:1px solid var(--line);border-radius:999px;padding:3px;gap:2px}
+.seg button{padding:7px 12px;border-radius:999px;font-size:13px;color:var(--dim);font-weight:600;white-space:nowrap}
+.seg button.on{background:rgba(34,211,238,.16);color:#dffaff;box-shadow:inset 0 0 0 1px rgba(34,211,238,.4)}
+.iconbtn{width:34px;height:34px;border-radius:11px;border:1px solid var(--line);background:rgba(255,255,255,.05);
+  display:grid;place-items:center;font-size:15px}
+#status{font-size:12px;color:var(--dim);display:flex;gap:10px;flex-wrap:wrap;align-items:center;line-height:1.35}
+#status b{color:#cfe6ff;font-weight:600}
+.dot{width:7px;height:7px;border-radius:50%;background:var(--green);display:inline-block;box-shadow:0 0 8px currentColor}
+.dot.warn{background:var(--amber)} .dot.bad{background:var(--red)}
+#hbadge{font-size:12px;color:var(--dim);border:1px solid var(--line);border-radius:999px;padding:5px 10px;white-space:nowrap}
+#hbadge b{color:#dffaff;font-variant-numeric:tabular-nums}
+/* ---------- bottom card ---------- */
+#card{position:absolute;z-index:6;right:10px;left:10px;bottom:calc(env(safe-area-inset-bottom) + 10px);
+  background:var(--card);border:1px solid var(--line);border-radius:18px;padding:12px 14px;
+  backdrop-filter:blur(14px);-webkit-backdrop-filter:blur(14px);
+  box-shadow:0 14px 40px rgba(0,0,0,.5)}
+#card.hide{display:none}
+.ctop{display:flex;align-items:flex-start;gap:10px}
+#cCall{font-size:24px;font-weight:800;letter-spacing:.4px;font-variant-numeric:tabular-nums;direction:ltr;text-align:right}
+#cSub{font-size:12.5px;color:var(--dim);margin-top:2px;line-height:1.4}
+#cRoute{font-size:14px;margin-top:6px;color:#d8ecff;line-height:1.45}
+#cRoute .arrow{color:var(--cyan);margin:0 5px}
+#cStats{display:flex;gap:6px;margin-top:10px;flex-wrap:wrap}
+.stat{background:rgba(255,255,255,.05);border:1px solid var(--line);border-radius:11px;padding:6px 9px;font-size:11.5px;color:var(--dim);line-height:1.25}
+.stat b{display:block;color:var(--ink);font-size:14px;font-weight:700;margin-top:1px;font-variant-numeric:tabular-nums}
+#cNote{font-size:11px;color:var(--dim);margin-top:8px;line-height:1.4}
+#cClose{position:absolute;top:8px;left:8px;width:26px;height:26px;border-radius:50%;background:rgba(255,255,255,.07);
+  display:grid;place-items:center;font-size:13px;color:var(--dim)}
+/* ---------- list ---------- */
+#list{position:absolute;inset:0;z-index:5;display:none;overflow-y:auto;-webkit-overflow-scrolling:touch;
+  padding:calc(env(safe-area-inset-top) + 104px) 10px 190px;
+  background:linear-gradient(#050a18,#050a18)}
+.pl{display:flex;align-items:center;gap:11px;padding:11px 12px;border:1px solid var(--line);border-radius:14px;
+  background:rgba(255,255,255,.035);margin-bottom:8px}
+.pl:active{background:rgba(34,211,238,.1)}
+.pl .arw{width:34px;height:34px;border-radius:10px;background:rgba(34,211,238,.12);display:grid;place-items:center;flex:0 0 auto}
+.pl .arw svg{width:20px;height:20px}
+.pl .mid{flex:1;min-width:0}
+.pl .cs{font-size:15px;font-weight:700;direction:ltr;text-align:right;font-variant-numeric:tabular-nums}
+.pl .sub{font-size:11.5px;color:var(--dim);margin-top:2px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.pl .rt{font-size:11.5px;color:#c3d8f5;margin-top:3px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.pl .right{text-align:left;flex:0 0 auto}
+.pl .km{font-size:13px;font-weight:700;font-variant-numeric:tabular-nums}
+.pl .el{font-size:10.5px;color:var(--dim);margin-top:2px}
+/* ---------- sheets / overlays ---------- */
+.overlay{position:absolute;inset:0;z-index:20;background:rgba(3,7,16,.94);backdrop-filter:blur(8px);
+  display:none;overflow-y:auto;padding:calc(env(safe-area-inset-top) + 18px) 16px calc(env(safe-area-inset-bottom) + 18px)}
+.overlay.on{display:block}
+h1{font-size:26px;margin:6px 0 4px;letter-spacing:-.3px}
+h2{font-size:17px;margin:22px 0 8px}
+p{font-size:14px;line-height:1.6;color:#c7d7ee;margin:8px 0}
+.small{font-size:12px;color:var(--dim);line-height:1.55}
+.perm{display:flex;align-items:center;gap:10px;border:1px solid var(--line);border-radius:13px;padding:11px 12px;
+  margin-bottom:8px;background:rgba(255,255,255,.035)}
+.perm .t{flex:1;font-size:13.5px;line-height:1.35}
+.perm .t small{display:block;color:var(--dim);font-size:11px;margin-top:2px}
+.perm .s{font-size:11.5px;color:var(--dim);white-space:nowrap}
+.perm .s.ok{color:var(--green)} .perm .s.no{color:var(--amber)}
+.big{display:block;width:100%;padding:16px;border-radius:16px;font-size:17px;font-weight:800;
+  background:linear-gradient(135deg,#22d3ee,#3b82f6);color:#02121a;margin-top:18px;
+  box-shadow:0 10px 30px rgba(34,211,238,.3)}
+.big:disabled{opacity:.5;box-shadow:none}
+.btn{display:inline-flex;align-items:center;justify-content:center;gap:6px;padding:10px 14px;border-radius:12px;
+  border:1px solid var(--line);background:rgba(255,255,255,.06);font-size:13.5px;font-weight:600}
+.btn.acc{background:rgba(34,211,238,.16);border-color:rgba(34,211,238,.4);color:#dffaff}
+.btn.warn{background:rgba(251,191,36,.14);border-color:rgba(251,191,36,.35);color:#ffe9b0}
+.field{display:flex;align-items:center;gap:8px;margin:8px 0}
+.field label{font-size:12.5px;color:var(--dim);width:96px;flex:0 0 auto}
+.field input,.field select{flex:1;padding:11px;border-radius:11px;border:1px solid var(--line);
+  background:rgba(255,255,255,.06);color:var(--ink);font-size:14px;font-family:inherit}
+.tiny{font-size:11px;color:var(--dim);margin-top:10px;line-height:1.5}
+#calibrow{display:none;gap:6px;align-items:center;margin-top:8px}
+#calibrow.on{display:flex}
+#toast{position:absolute;z-index:30;left:50%;transform:translateX(-50%);bottom:calc(env(safe-area-inset-bottom) + 150px);
+  background:rgba(9,18,38,.95);border:1px solid var(--line);border-radius:12px;padding:10px 14px;font-size:13px;
+  opacity:0;transition:opacity .25s;pointer-events:none;max-width:88%;text-align:center;line-height:1.4}
+#toast.on{opacity:1}
+#cameraToggle.on{background:rgba(34,211,238,.18);border-color:rgba(34,211,238,.45)}
+@media (max-height:640px){#cCall{font-size:21px}#cStats .stat{padding:5px 8px}}
+</style>
+</head>
+<body>
+<div id="stage">
+  <video id="cam" playsinline muted autoplay></video>
+  <div id="skybg"></div>
+  <canvas id="sky" class="lay"></canvas>
+  <canvas id="radar" class="lay"></canvas>
+
+  <div id="top">
+    <div class="row">
+      <div class="seg" id="modes">
+        <button data-mode="sky" class="on">שמיים</button>
+        <button data-mode="radar">מכ״ם</button>
+        <button data-mode="list">רשימה</button>
+      </div>
+      <div class="grow"></div>
+      <button class="iconbtn" id="cameraToggle" title="מצלמה">📷</button>
+      <button class="iconbtn" id="settingsBtn" title="הגדרות">⚙</button>
+    </div>
+    <div class="row">
+      <div id="status">
+        <span><span class="dot" id="liveDot"></span> <span id="stText">מתחיל…</span></span>
+      </div>
+      <div class="grow"></div>
+      <div id="hbadge">כיוון <b id="hdeg">--</b>°</div>
+    </div>
+    <div id="calibrow">
+      <button class="btn" data-nudge="-10">‑10°</button>
+      <button class="btn" data-nudge="-1">‑1°</button>
+      <button class="btn acc" data-nudge="0">אפס</button>
+      <button class="btn" data-nudge="1">+1°</button>
+      <button class="btn" data-nudge="10">+10°</button>
+    </div>
+  </div>
+
+  <div id="list"></div>
+
+  <div id="card" class="hide">
+    <button id="cClose">✕</button>
+    <div class="ctop">
+      <div class="grow">
+        <div id="cCall">—</div>
+        <div id="cSub"></div>
+        <div id="cRoute"></div>
+      </div>
+    </div>
+    <div id="cStats"></div>
+    <div id="cNote"></div>
+  </div>
+
+  <div id="toast"></div>
+
+  <!-- start / permissions -->
+  <div class="overlay on" id="startScreen">
+    <h1>צייד מטוסים ✈️</h1>
+    <p>תכוון את הטלפון לשמיים, והאתר יגיד לך איזה מטוס <b>אמיתי</b> עובר שם עכשיו: איזה טיסה, של איזו חברה, מאיפה לאן, כמה גבוה וכמה רחוק.</p>
+    <p class="small">כל מטוס שמופיע כאן נקרא בזמן אמת מהשידור שלו (ADS-B). אין כאן מטוסי דמו. אם השמיים ריקים, זה כי באמת אין מטוס שנקלט בטווח.</p>
+
+    <div class="perm" id="pGeo">
+      <div class="t">מיקום<small>כדי לדעת מה נמצא מעליך</small></div>
+      <div class="s" id="sGeo">לא ביקש</div>
+    </div>
+    <div class="perm" id="pOri">
+      <div class="t">מצפן ונטייה<small>כדי לדעת לאן הטלפון מצביע</small></div>
+      <div class="s" id="sOri">לא ביקש</div>
+    </div>
+    <div class="perm" id="pCam">
+      <div class="t">מצלמה (רשות)<small>כדי לראות את השמיים עם סימונים מעל</small></div>
+      <div class="s" id="sCam">לא ביקש</div>
+    </div>
+
+    <button class="big" id="goBtn">התחל</button>
+    <p class="tiny">אם הטלפון לא נותן מיקום או מצפן, אפשר להמשיך בכל מקרה: בוחרים עיר ידנית ומכוונים את הכיוון באצבע.</p>
+    <p class="tiny">נתוני טיסות: avioadsb.org · מסלולים: adsbdb.com</p>
+  </div>
+
+  <!-- settings -->
+  <div class="overlay" id="settings">
+    <div class="row" style="margin-bottom:6px">
+      <h1 style="font-size:20px;margin:0">הגדרות</h1>
+      <div class="grow"></div>
+      <button class="btn" id="settingsClose">סגור</button>
+    </div>
+
+    <h2>מיקום</h2>
+    <p class="small" id="locState">—</p>
+    <div class="field">
+      <label>עיר</label>
+      <select id="citySel">
+        <option value="">בחר עיר…</option>
+      </select>
+    </div>
+    <div class="field">
+      <label>או קואורדינטות</label>
+      <input id="latlon" inputmode="decimal" placeholder="32.061, 34.855">
+    </div>
+    <button class="btn" id="useGps">נסה שוב מיקום אמיתי (GPS)</button>
+
+    <h2>מצפן וכיוון</h2>
+    <p class="small" id="oriState">—</p>
+    <div class="row" style="gap:8px;flex-wrap:wrap">
+      <button class="btn acc" id="calibBtn">כיול מצפן (סיבוב 8)</button>
+      <button class="btn" id="nudgeOpen">כיוון ידני</button>
+    </div>
+    <p class="tiny">אם הסימונים לא מסתדרים עם מה שאתה רואה בשמיים, אפשר להזיז אותם ביד: גרור על השמיים, או כוונן כאן.</p>
+
+    <h2>תצוגה</h2>
+    <div class="field">
+      <label>שדה ראייה</label>
+      <input type="range" id="fovRange" min="35" max="110" step="1" value="68">
+    </div>
+    <div class="field">
+      <label>מצלמה</label>
+      <button class="btn" id="camBtn">הפעל מצלמה</button>
+    </div>
+
+    <h2>מה בדיוק קורה כאן</h2>
+    <p class="small" id="explainText"></p>
+    <p class="tiny" id="quotaText"></p>
+  </div>
+</div>
+<script>
+'use strict';
+/* ================= constants ================= */
+const FEED = 'https://avioadsb.org/v1/point/';
+const RADIUS_NM = 100;                 // max the free feed allows (185 km)
+const ENRICH = 'https://api.adsbdb.com/v0/callsign/';
+const POLL_MS = 12000;                 // anonymous feed: 1 request / 10 s, 100 / day
+const MIN_QUOTA = 3;
+const $ = s => document.querySelector(s);
+const NF = new Intl.NumberFormat('he-IL');
+
+const CITIES = [
+  ['קרית אונו', 32.0614, 34.8550], ['תל אביב', 32.0853, 34.7818], ['רמת גן', 32.0684, 34.8248],
+  ['פתח תקווה', 32.0870, 34.8878], ['ראשון לציון', 31.9642, 34.7925], ['נתניה', 32.3215, 34.8532],
+  ['ירושלים', 31.7683, 35.2137], ['חיפה', 32.7940, 34.9896], ['באר שבע', 31.2530, 34.7915],
+  ['אשדוד', 31.8014, 34.6435], ['נתב״ג', 32.0055, 34.8854], ['אילת', 29.5577, 34.9519],
+  ['טבריה', 32.7940, 35.5310], ['מודיעין', 31.8969, 35.0100], ['כפר סבא', 32.1750, 34.9070]
+];
+
+const AIRLINES = {
+  ELY:'אל על', AIZ:'ארקיע', ISR:'ישראייר', HFA:'אייר חיפה', ETH:'אתיופיאן איירליינס',
+  FDB:'פליי דובאי', RJA:'רויאל ירדנייאן', DLH:'לופטהנזה', THY:'טורקיש איירליינס',
+  MSR:'איגיפט אייר', UAE:'אמירטס', QTR:'קטר איירווייז', SVA:'סעודיה', RYR:'ריינאייר',
+  EZY:'איזי ג׳ט', WZZ:'וויז אייר', BAW:'בריטיש איירווייז', AFR:'אייר פראנס', KLM:'KLM',
+  SWR:'סוויס', AUA:'אוסטריאן', LOT:'LOT', AZA:'ITA איירווייז', IBE:'איבריה',
+  AAL:'אמריקן איירליינס', DAL:'דלתא', UAL:'יונייטד', CPA:'קתאי', SIA:'סינגפור איירליינס',
+  TAR:'טוניסאייר', RAM:'רויאל אייר מרוק', AEE:'אג׳יאן', GSW:'גאלף אייר', ABY:'אייר ערביה',
+  JZR:'ג׳זירה איירווייז', KNE:'פליינאס', NMA:'ניל אייר', MSC:'אייר קיירו', TVF:'טראנסאוויה'
+};
+const DIRS = ['צפון','צפון-מזרח','מזרח','דרום-מזרח','דרום','דרום-מערב','מערב','צפון-מערב'];
+
+/* ================= state ================= */
+const S = {
+  mode:'sky',
+  pos:null, posLabel:'', posAcc:null, posManual:false,
+  heading:null, headingAbs:false, hOff:0, elManual:48, eOff:0,
+  tiltSeen:0, beta:null, hbuf:[],
+  planes:[], fixAt:0, quota:null, quotaTotal:null, err:'', lastOk:0, blockedUntil:0, polls:0,
+  selected:null, routes:{}, camera:false, fov:68, started:false, inFlight:false
+};
+
+/* ================= geo math ================= */
+const R = 6371.0088;
+const rad = d => d*Math.PI/180, deg = r => r*180/Math.PI;
+const clamp = (v,a,b) => Math.max(a, Math.min(b, v));
+const norm360 = d => ((d % 360) + 360) % 360;
+const norm180 = d => { d = norm360(d); return d > 180 ? d - 360 : d; };
+
+function distKm(a, b){
+  const dLat = rad(b.lat-a.lat), dLon = rad(b.lon-a.lon);
+  const s = Math.sin(dLat/2)**2 + Math.cos(rad(a.lat))*Math.cos(rad(b.lat))*Math.sin(dLon/2)**2;
+  return 2*R*Math.asin(Math.min(1, Math.sqrt(s)));
+}
+function bearingDeg(a, b){
+  const y = Math.sin(rad(b.lon-a.lon))*Math.cos(rad(b.lat));
+  const x = Math.cos(rad(a.lat))*Math.sin(rad(b.lat)) - Math.sin(rad(a.lat))*Math.cos(rad(b.lat))*Math.cos(rad(b.lon-a.lon));
+  return norm360(deg(Math.atan2(y, x)));
+}
+function moveBy(lat, lon, brg, km){
+  const d = km/R, t = rad(brg), la = rad(lat), lo = rad(lon);
+  const la2 = Math.asin(Math.sin(la)*Math.cos(d) + Math.cos(la)*Math.sin(d)*Math.cos(t));
+  const lo2 = lo + Math.atan2(Math.sin(t)*Math.sin(d)*Math.cos(la), Math.cos(d)-Math.sin(la)*Math.sin(la2));
+  return {lat: deg(la2), lon: ((deg(lo2)+540)%360)-180};
+}
+
+/* ================= formatting ================= */
+const fmtKm = km => km < 1 ? NF.format(Math.round(km*1000)) + ' מ׳'
+  : km < 10 ? km.toFixed(1) + ' ק״מ' : NF.format(Math.round(km)) + ' ק״מ';
+const fmtAltM = m => m == null ? '—' : NF.format(Math.round(m/50)*50) + ' מ׳';
+const fmtSpeed = kt => kt ? NF.format(Math.round(kt*1.852)) + ' קמ״ש' : '—';
+const dirName = b => DIRS[Math.round(norm360(b)/45) % 8];
+const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+
+let toastT = 0;
+function toast(msg){
+  const t = $('#toast'); t.textContent = msg; t.classList.add('on');
+  clearTimeout(toastT); toastT = setTimeout(() => t.classList.remove('on'), 3200);
+}
+
+/* ================= status line ================= */
+function setStatus(){
+  const el = $('#stText'), dot = $('#liveDot');
+  const n = S.planes.length;
+  let txt, cls = 'dot';
+  if (S.err && !S.lastOk) { txt = S.err; cls = 'dot bad'; }
+  else if (!S.pos) { txt = 'ממתין למיקום…'; cls = 'dot warn'; }
+  else {
+    const age = S.lastOk ? Math.round((Date.now()-S.lastOk)/1000) : null;
+    txt = n ? `${n} מטוסים בטווח · עודכן לפני ${age} שנ׳` : 'אין מטוסים שנקלטו בטווח כרגע';
+    if (S.err) cls = 'dot warn';
+  }
+  el.textContent = txt;
+  dot.className = cls;
+  const h = S.heading == null ? null : norm360(S.heading + S.hOff);
+  $('#hdeg').textContent = h == null ? '--' : Math.round(h);
+  $('#hbadge').style.opacity = h == null ? .55 : 1;
+}
+
+/* ================= location ================= */
+function setPos(lat, lon, opts){
+  S.pos = {lat, lon};
+  S.posManual = !!(opts && opts.manual);
+  S.posLabel = (opts && opts.label) || (S.posManual ? 'מיקום ידני' : 'מיקום מהטלפון');
+  S.posAcc = opts && opts.acc || null;
+  $('#sGeo').textContent = S.posManual ? 'ידני' : 'מאושר';
+  $('#sGeo').className = 's ' + (S.posManual ? 'no' : 'ok');
+  renderLocState();
+  if (!S.planes.length) poll();
+}
+function renderLocState(){
+  const el = $('#locState');
+  if (!S.pos) { el.textContent = 'אין מיקום עדיין.'; return; }
+  el.textContent = `${S.posLabel} · ${S.pos.lat.toFixed(3)}, ${S.pos.lon.toFixed(3)}`
+    + (S.posAcc ? ` · דיוק ±${Math.round(S.posAcc)} מ׳` : '');
+}
+let geoWatch = null;
+function startGeo(){
+  if (!navigator.geolocation){ $('#sGeo').textContent = 'לא נתמך'; return; }
+  $('#sGeo').textContent = 'מבקש…';
+  if (geoWatch != null) navigator.geolocation.clearWatch(geoWatch);
+  geoWatch = navigator.geolocation.watchPosition(
+    p => setPos(p.coords.latitude, p.coords.longitude, {acc:p.coords.accuracy, label:'מיקום מהטלפון'}),
+    e => {
+      $('#sGeo').textContent = e.code === 1 ? 'נדחה' : 'נכשל';
+      $('#sGeo').className = 's no';
+      if (!S.pos) toast('אין מיקום. אפשר לבחור עיר ידנית בהגדרות.');
+    },
+    {enableHighAccuracy:true, maximumAge:15000, timeout:20000}
+  );
+}
+
+/* ================= orientation ================= */
+function onOrient(e){
+  let h = null;
+  if (typeof e.webkitCompassHeading === 'number' && isFinite(e.webkitCompassHeading)){
+    h = e.webkitCompassHeading;                       // iOS: already a compass heading
+  } else if (typeof e.alpha === 'number' && isFinite(e.alpha) && (e.absolute || S.headingAbs)){
+    h = norm360(360 - e.alpha);                       // Android absolute: alpha is CCW from north
+  }
+  if (h != null && e.absolute !== false){
+    S.heading = h; S.headingAbs = true;
+    S.hbuf.push(h); if (S.hbuf.length > 24) S.hbuf.shift();
+  } else if (h != null && S.heading == null){
+    S.heading = h;                                    // relative-only fallback
+  }
+  if (typeof e.beta === 'number' && isFinite(e.beta)){ S.beta = e.beta; S.tiltSeen = Date.now(); }
+  const ok = S.headingAbs ? 'ok' : (S.heading != null ? 'no' : 'no');
+  $('#sOri').textContent = S.headingAbs ? 'מצפן אמיתי' : (S.heading != null ? 'ללא צפון' : 'לא זמין');
+  $('#sOri').className = 's ' + ok;
+}
+function headingSpread(){
+  if (S.hbuf.length < 6) return null;
+  let sx = 0, sy = 0;
+  for (const h of S.hbuf){ sx += Math.cos(rad(h)); sy += Math.sin(rad(h)); }
+  const n = S.hbuf.length, r = Math.hypot(sx/n, sy/n);
+  return deg(Math.acos(clamp(r, -1, 1)));
+}
+function startOrientation(){
+  const attach = () => {
+    window.addEventListener('deviceorientationabsolute', onOrient, true);
+    window.addEventListener('deviceorientation', onOrient, true);
+    setTimeout(() => {
+      if (S.heading == null){
+        $('#sOri').textContent = 'לא זמין';
+        $('#sOri').className = 's no';
+        toast('אין מצפן בטלפון הזה. אפשר לכוון את הכיוון ביד.');
+      }
+    }, 2500);
+  };
+  if (typeof DeviceOrientationEvent !== 'undefined' && typeof DeviceOrientationEvent.requestPermission === 'function'){
+    DeviceOrientationEvent.requestPermission()
+      .then(r => { if (r === 'granted') attach(); else { $('#sOri').textContent = 'נדחה'; $('#sOri').className = 's no'; } })
+      .catch(() => { $('#sOri').textContent = 'נדחה'; $('#sOri').className = 's no'; });
+  } else attach();
+}
+
+/* ================= camera ================= */
+async function startCamera(){
+  if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia){
+    $('#sCam').textContent = 'לא נתמך'; return false;
+  }
+  try{
+    const stream = await navigator.mediaDevices.getUserMedia({video:{facingMode:{ideal:'environment'}, width:{ideal:1280}}, audio:false});
+    const v = $('#cam'); v.srcObject = stream; v.style.display = 'block'; v.play().catch(()=>{});
+    S.camera = true;
+    $('#sCam').textContent = 'פעיל'; $('#sCam').className = 's ok';
+    $('#skybg').style.opacity = '0';
+    $('#cameraToggle').classList.add('on');
+    $('#camBtn').textContent = 'כבה מצלמה';
+    return true;
+  }catch(err){
+    $('#sCam').textContent = 'נדחה'; $('#sCam').className = 's no';
+    return false;
+  }
+}
+function stopCamera(){
+  const v = $('#cam');
+  if (v.srcObject){ v.srcObject.getTracks().forEach(t => t.stop()); v.srcObject = null; }
+  v.style.display = 'none'; S.camera = false;
+  $('#skybg').style.opacity = '1';
+  $('#cameraToggle').classList.remove('on');
+  $('#camBtn').textContent = 'הפעל מצלמה';
+}
+
+/* ================= live feed ================= */
+async function poll(){
+  if (!S.pos || S.inFlight) return;
+  if (Date.now() < S.blockedUntil) return;
+  if (S.quota != null && S.quota <= MIN_QUOTA){
+    S.err = 'נגמרו בקשות הפייד להיום';
+    setStatus(); return;
+  }
+  S.inFlight = true; S.polls++;
+  const t0 = Date.now();
+  try{
+    const res = await fetch(FEED + S.pos.lat.toFixed(3) + '/' + S.pos.lon.toFixed(3) + '/' + RADIUS_NM,
+                            {cache:'no-store'});
+    const q = res.headers.get('x-ratelimit-remaining');
+    if (q != null && isFinite(+q)) S.quota = +q;
+    const lim = res.headers.get('x-ratelimit-limit');
+    if (lim != null && isFinite(+lim)) S.quotaTotal = +lim;
+    if (res.status === 429){
+      S.blockedUntil = Date.now() + 15000;
+      S.err = 'הפייד ביקש להמתין רגע';
+      setStatus(); return;
+    }
+    if (!res.ok) throw new Error('HTTP ' + res.status);
+    const json = await res.json();
+    applyFeed(json, t0);
+    S.err = ''; S.lastOk = Date.now();
+  }catch(err){
+    S.err = 'לא מצליח להביא מטוסים';
+  }finally{
+    S.inFlight = false; setStatus(); renderQuota();
+  }
+}
+
+function applyFeed(json, t0){
+  const list = Array.isArray(json.ac) ? json.ac : [];
+  const out = [];
+  for (const a of list){
+    if (typeof a.lat !== 'number' || typeof a.lon !== 'number') continue;
+    const altFt = typeof a.alt_baro === 'number' ? a.alt_baro
+                : (typeof a.alt_geom === 'number' ? a.alt_geom : null);
+    if (altFt == null) continue;
+    out.push({
+      hex: a.hex, call: (a.flight || '').trim(), reg: (a.r || '').trim(), type: (a.t || '').trim(),
+      desc: (a.desc || '').trim(), alt: altFt,
+      gs: typeof a.gs === 'number' ? a.gs : 0,
+      track: typeof a.track === 'number' ? a.track : 0,
+      vs: typeof a.baro_rate === 'number' ? a.baro_rate : (typeof a.geom_rate === 'number' ? a.geom_rate : null),
+      lat: a.lat, lon: a.lon,
+      seen: typeof a.seen_pos === 'number' ? a.seen_pos : (typeof a.seen === 'number' ? a.seen : 0),
+      squawk: a.squawk || ''
+    });
+  }
+  S.planes = out;
+  S.fixAt = t0;
+  enrichTop();
+  if (S.selected){
+    const still = S.planes.find(p => p.hex === S.selected);
+    if (!still) { S.selected = null; $('#card').classList.add('hide'); }
+    else updateCard();
+  }
+  renderList();
+}
+
+/* route + airline lookup, cached, only for the planes nearest the top of the sky */
+const routeCache = JSON.parse(localStorage.getItem('ph_routes') || '{}');
+function saveRoutes(){
+  const keys = Object.keys(routeCache);
+  if (keys.length > 220){ keys.sort((a,b) => (routeCache[a].t||0) - (routeCache[b].t||0)); keys.slice(0, 60).forEach(k => delete routeCache[k]); }
+  try{ localStorage.setItem('ph_routes', JSON.stringify(routeCache)); }catch(e){}
+}
+let enriching = false;
+async function enrichTop(){
+  if (enriching || !S.pos) return;
+  const top = geomList().slice(0, 10).filter(g => g.p.call && !routeCache[g.p.call]);
+  if (!top.length) return;
+  enriching = true;
+  for (const g of top){
+    const cs = g.p.call;
+    if (routeCache[cs]) continue;
+    try{
+      const r = await fetch(ENRICH + encodeURIComponent(cs), {cache:'force-cache'});
+      const j = await r.json();
+      const fr = j && j.response && typeof j.response === 'object' ? j.response.flightroute : null;
+      if (fr){
+        routeCache[cs] = {
+          airline: (fr.airline && fr.airline.name) || '',
+          alIcao: (fr.airline && fr.airline.icao) || '',
+          o: fr.origin ? {iata:fr.origin.iata_code, city:fr.origin.municipality, name:fr.origin.name} : null,
+          d: fr.destination ? {iata:fr.destination.iata_code, city:fr.destination.municipality, name:fr.destination.name} : null,
+          t: Date.now()
+        };
+      } else {
+        routeCache[cs] = {none:true, t:Date.now()};
+      }
+    }catch(e){ /* leave for next round */ }
+    await new Promise(r => setTimeout(r, 120));
+  }
+  enriching = false; saveRoutes();
+  renderList();
+  if (S.selected) updateCard();
+}
+
+/* ================= geometry per plane ================= */
+function viewAz(){ return norm360((S.heading != null ? S.heading : 0) + S.hOff); }
+function viewEl(){
+  const tilt = S.beta != null && (Date.now() - S.tiltSeen < 4000);
+  return clamp((tilt ? 90 - S.beta : S.manualEl()) + S.eOff, -20, 89);
+}
+S.manualEl = () => S.elManual;
+
+function geomList(){
+  if (!S.pos || !S.planes.length) return [];
+  const now = Date.now();
+  const out = [];
+  for (const p of S.planes){
+    const dt = (now - S.fixAt)/1000 + (p.seen || 0);
+    const km = Math.abs(p.gs || 0) * 1.852 * dt / 3600;
+    const pos = km > 0.02 ? moveBy(p.lat, p.lon, p.track, km) : {lat:p.lat, lon:p.lon};
+    const d = distKm(S.pos, pos);
+    const brg = bearingDeg(S.pos, pos);
+    const altM = (p.alt || 0) * 0.3048;
+    const el = Math.atan2(altM, Math.max(d*1000, 1)) * 180/Math.PI;
+    out.push({p, d, brg, el, altM, lat:pos.lat, lon:pos.lon});
+  }
+  out.sort((a, b) => (b.el - a.el) || (a.d - b.d));
+  return out;
+}
+
+/* ================= canvases ================= */
+function fit(c){
+  const dpr = Math.min(2, window.devicePixelRatio || 1);
+  const w = c.clientWidth || window.innerWidth, h = c.clientHeight || window.innerHeight;
+  if (c.width !== Math.round(w*dpr) || c.height !== Math.round(h*dpr)){
+    c.width = Math.round(w*dpr); c.height = Math.round(h*dpr);
+  }
+  const ctx = c.getContext('2d');
+  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  return {ctx, w, h};
+}
+function rr(ctx, x, y, w, h, r){
+  ctx.beginPath();
+  ctx.moveTo(x+r, y); ctx.arcTo(x+w, y, x+w, y+h, r); ctx.arcTo(x+w, y+h, x, y+h, r);
+  ctx.arcTo(x, y+h, x, y, r); ctx.arcTo(x, y, x+w, y, r); ctx.closePath();
+}
+
+function drawSky(){
+  const {ctx, w, h} = fit($('#sky'));
+  ctx.clearRect(0, 0, w, h);
+  const az = viewAz(), el = viewEl();
+  const pxd = w / S.fov;
+  const cx = w/2, cy = h/2;
+
+  // horizon + compass ticks
+  const yH = cy + el*pxd;
+  if (yH > -40 && yH < h + 40){
+    ctx.strokeStyle = S.camera ? 'rgba(255,255,255,.35)' : 'rgba(120,170,230,.30)';
+    ctx.lineWidth = 1;
+    ctx.beginPath(); ctx.moveTo(0, yH); ctx.lineTo(w, yH); ctx.stroke();
+  }
+  ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+  for (let a = 0; a < 360; a += 10){
+    const dAz = norm180(a - az);
+    if (Math.abs(dAz) > S.fov/2 + 4) continue;
+    const x = cx + dAz*pxd;
+    const major = a % 90 === 0;
+    const ty = clamp(yH + (major ? 14 : 9), 70, h - 12);
+    ctx.strokeStyle = major ? 'rgba(200,225,255,.65)' : 'rgba(160,190,230,.28)';
+    ctx.beginPath(); ctx.moveTo(x, yH); ctx.lineTo(x, yH + (major ? 9 : 5)); ctx.stroke();
+    if (major){
+      ctx.fillStyle = 'rgba(220,238,255,.85)';
+      ctx.font = '600 12px system-ui,sans-serif';
+      const lbl = a === 0 ? 'צפון' : a === 90 ? 'מזרח' : a === 180 ? 'דרום' : 'מערב';
+      ctx.fillText(lbl, x, ty);
+    }
+  }
+  // centre reticle
+  ctx.strokeStyle = 'rgba(34,211,238,.35)'; ctx.lineWidth = 1.5;
+  ctx.beginPath(); ctx.arc(cx, cy, 16, 0, Math.PI*2); ctx.stroke();
+  ctx.beginPath();
+  ctx.moveTo(cx-24, cy); ctx.lineTo(cx-8, cy); ctx.moveTo(cx+8, cy); ctx.lineTo(cx+24, cy);
+  ctx.moveTo(cx, cy-24); ctx.lineTo(cx, cy-8); ctx.moveTo(cx, cy+8); ctx.lineTo(cx, cy+24);
+  ctx.stroke();
+
+  const gl = geomList();
+  if (!gl.length){
+    ctx.fillStyle = 'rgba(200,220,245,.75)';
+    ctx.font = '600 14px system-ui,sans-serif';
+    ctx.fillText(S.pos ? 'אין מטוסים שנקלטו בטווח כרגע' : 'ממתין למיקום…', cx, cy + 52);
+    if (S.pos){
+      ctx.font = '12px system-ui,sans-serif'; ctx.fillStyle = 'rgba(150,175,210,.8)';
+      ctx.fillText('הרשת קולטת עד 185 ק״מ. אפשר לרענן בעוד רגע.', cx, cy + 74);
+    }
+    return;
+  }
+
+  const offscreen = [];
+  for (const g of gl){
+    const dAz = norm180(g.brg - az);
+    const x = cx + dAz*pxd;
+    const y = cy - (g.el - el)*pxd;
+    const inX = x > 44 && x < w-44, inY = y > 90 && y < h-200;
+    if (inX && inY) drawMarker(ctx, g, x, y, g.p.hex === S.selected, w);
+    else offscreen.push({g, dAz, x, y});
+  }
+  // edge arrows for planes outside the frame
+  for (const o of offscreen.slice(0, 8)){
+    const ex = clamp(o.x, 40, w-40), ey = clamp(o.y, 96, h-210);
+    const ang = Math.atan2(o.y - cy, o.x - cx);
+    ctx.save(); ctx.translate(ex, ey); ctx.rotate(ang);
+    ctx.fillStyle = o.g.p.hex === S.selected ? 'rgba(251,191,36,.95)' : 'rgba(34,211,238,.8)';
+    ctx.beginPath(); ctx.moveTo(11, 0); ctx.lineTo(-7, -7); ctx.lineTo(-7, 7); ctx.closePath(); ctx.fill();
+    ctx.restore();
+    ctx.fillStyle = 'rgba(200,225,255,.85)'; ctx.font = '600 10px system-ui,sans-serif'; ctx.textAlign = 'center';
+    ctx.fillText(o.g.p.call || o.g.p.hex, ex, ey + 20);
+  }
+}
+
+function drawMarker(ctx, g, x, y, sel, w){
+  const cs = g.p.call || g.p.hex.toUpperCase();
+  const l2 = fmtKm(g.d) + ' · ' + NF.format(Math.round(g.altM/10)*10) + ' מ׳';
+  ctx.textAlign = 'right'; ctx.textBaseline = 'middle';
+  ctx.font = '800 13px system-ui,sans-serif';
+  const w1 = ctx.measureText(cs).width;
+  ctx.font = '600 10.5px system-ui,sans-serif';
+  const w2 = ctx.measureText(l2).width;
+  const bw = Math.max(w1, w2) + 18, bh = 34;
+  const bx = x - bw/2, by = y - bh/2;
+
+  ctx.strokeStyle = sel ? 'rgba(251,191,36,.9)' : 'rgba(34,211,238,.5)';
+  ctx.lineWidth = 1;
+  ctx.beginPath(); ctx.moveTo(x, y); ctx.lineTo(x, by + bh + 10); ctx.stroke();
+  ctx.beginPath(); ctx.arc(x, by + bh + 12, 3, 0, Math.PI*2);
+  ctx.fillStyle = sel ? 'rgba(251,191,36,.95)' : 'rgba(34,211,238,.9)'; ctx.fill();
+
+  ctx.fillStyle = sel ? 'rgba(45,34,6,.9)' : 'rgba(6,14,30,.82)';
+  rr(ctx, bx, by, bw, bh, 9); ctx.fill();
+  ctx.strokeStyle = sel ? 'rgba(251,191,36,.95)' : 'rgba(34,211,238,.45)';
+  ctx.lineWidth = sel ? 1.6 : 1; ctx.stroke();
+
+  ctx.textAlign = 'center';
+  ctx.fillStyle = sel ? '#ffe9b0' : '#eaf9ff';
+  ctx.font = '800 13px system-ui,sans-serif';
+  ctx.fillText(cs, x, by + 11);
+  ctx.fillStyle = sel ? 'rgba(255,233,176,.85)' : 'rgba(190,220,245,.8)';
+  ctx.font = '600 10.5px system-ui,sans-serif';
+  ctx.fillText(l2, x, by + 25);
+}
+
+function drawRadar(){
+  const {ctx, w, h} = fit($('#radar'));
+  ctx.clearRect(0, 0, w, h);
+  const cx = w/2, cy = h/2, R0 = Math.min(w, h) * 0.40;
+  const gl = geomList();
+  const maxKm = Math.max(20, ...gl.map(g => g.d)) * 1.06;
+  const az = viewAz();
+  const pxPerKm = R0 / maxKm;
+
+  // rings
+  const rings = [10, 30, 60, 100, 160].filter(km => km < maxKm);
+  ctx.textAlign = 'left'; ctx.textBaseline = 'middle';
+  for (const km of rings){
+    ctx.beginPath(); ctx.arc(cx, cy, km*pxPerKm, 0, Math.PI*2);
+    ctx.strokeStyle = 'rgba(120,170,230,.16)'; ctx.lineWidth = 1; ctx.stroke();
+    ctx.fillStyle = 'rgba(150,180,215,.55)'; ctx.font = '10px system-ui,sans-serif';
+    ctx.fillText(km + ' ק״מ', cx + 3, cy - km*pxPerKm + 7);
+  }
+  // spokes + letters
+  ctx.textAlign = 'center';
+  for (let a = 0; a < 360; a += 30){
+    const rel = norm360(a - az);
+    const x = cx + Math.sin(rad(rel))*R0, y = cy - Math.cos(rad(rel))*R0;
+    ctx.beginPath(); ctx.moveTo(cx, cy); ctx.lineTo(x, y);
+    ctx.strokeStyle = 'rgba(120,170,230,.10)'; ctx.stroke();
+    if (a % 90 === 0){
+      const lbl = a === 0 ? 'צ' : a === 90 ? 'מז' : a === 180 ? 'ד' : 'מע';
+      ctx.fillStyle = 'rgba(190,215,245,.6)'; ctx.font = '700 11px system-ui,sans-serif';
+      ctx.fillText(lbl, cx + Math.sin(rad(rel))*(R0+14), cy - Math.cos(rad(rel))*(R0+14));
+    }
+  }
+  // planes
+  for (const g of gl){
+    const rel = norm360(g.brg - az);
+    const r = Math.min(g.d, maxKm) * pxPerKm;
+    const x = cx + Math.sin(rad(rel))*r, y = cy - Math.cos(rad(rel))*r;
+    const sel = g.p.hex === S.selected;
+    ctx.beginPath(); ctx.arc(x, y, sel ? 7 : 4.5, 0, Math.PI*2);
+    ctx.fillStyle = sel ? '#fbbf24' : (g.el > 45 ? '#34d399' : g.el > 20 ? '#22d3ee' : '#7dd3fc');
+    ctx.fill();
+    if (sel || g.el > 30){
+      ctx.fillStyle = 'rgba(225,240,255,.9)'; ctx.font = '600 10px system-ui,sans-serif';
+      ctx.fillText(g.p.call || g.p.hex, x, y - 11);
+    }
+  }
+  // user
+  ctx.beginPath(); ctx.arc(cx, cy, 5, 0, Math.PI*2); ctx.fillStyle = '#eaf2ff'; ctx.fill();
+  ctx.beginPath(); ctx.arc(cx, cy, 10, 0, Math.PI*2); ctx.strokeStyle = 'rgba(234,242,255,.35)'; ctx.stroke();
+  ctx.fillStyle = 'rgba(160,190,225,.75)'; ctx.font = '11px system-ui,sans-serif';
+  ctx.fillText('אתה כאן · למעלה ' + Math.round(az) + '°', cx, cy + 24);
+  if (!gl.length){
+    ctx.fillStyle = 'rgba(200,220,245,.8)'; ctx.font = '600 13px system-ui,sans-serif';
+    ctx.fillText(S.pos ? 'אין מטוסים בטווח כרגע' : 'ממתין למיקום…', cx, cy - R0 - 26);
+  }
+}
+
+/* ================= card / list ================= */
+function routeFor(p){
+  const c = routeCache[p.call];
+  let airline = '', o = null, d = null;
+  if (c && !c.none){ airline = c.airline || ''; o = c.o; d = c.d; }
+  if (!airline && p.call.length >= 3) airline = AIRLINES[p.call.slice(0,3).toUpperCase()] || '';
+  return {airline, o, d, known: !!(c && !c.none)};
+}
+function routeHTML(p){
+  const r = routeFor(p);
+  if (r.o && r.d){
+    const on = r.o.city || r.o.name || r.o.iata || '', dn = r.d.city || r.d.name || r.d.iata || '';
+    return `<span>${esc(on)} <span style="color:#8fa3c4;font-size:11px">${esc(r.o.iata||'')}</span></span>`
+      + `<span class="arrow">←</span>`
+      + `<span>${esc(dn)} <span style="color:#8fa3c4;font-size:11px">${esc(r.d.iata||'')}</span></span>`;
+  }
+  if (!p.call) return '<span style="color:#8fa3c4">אין אות קריאה בשידור, קשה לדעת מאיפה לאן</span>';
+  return '<span style="color:#8fa3c4">המסלול לא ידוע (לא כל טיסה נמצאת במאגר)</span>';
+}
+function selectPlane(hex){
+  S.selected = hex; updateCard(); renderList();
+  if (S.mode === 'list') setMode('sky');
+}
+function updateCard(){
+  const gl = geomList();
+  const g = S.selected ? gl.find(x => x.p.hex === S.selected) : gl[0];
+  const card = $('#card');
+  if (!g){ card.classList.add('hide'); return; }
+  card.classList.remove('hide');
+  const p = g.p, r = routeFor(p);
+  $('#cCall').textContent = p.call || p.hex.toUpperCase();
+  const bits = [];
+  if (r.airline) bits.push(r.airline);
+  if (p.desc || p.type) bits.push(p.desc || p.type);
+  if (p.reg) bits.push(p.reg);
+  $('#cSub').textContent = bits.join(' · ') || 'פרטים לא ידועים';
+  $('#cRoute').innerHTML = routeHTML(p);
+  const vs = p.vs == null ? '' : (p.vs > 200 ? ' · מטפס' : p.vs < -200 ? ' · מנמיך' : '');
+  $('#cStats').innerHTML = [
+    ['מרחק', fmtKm(g.d)],
+    ['גובה', fmtAltM(g.altM)],
+    ['מהירות', fmtSpeed(p.gs)],
+    ['בשמיים', Math.round(g.el) + '°'],
+    ['כיוון', Math.round(g.brg) + '° ' + dirName(g.brg)]
+  ].map(([k, v]) => `<div class="stat">${k}<b>${v}</b></div>`).join('');
+  const age = Math.max(0, Math.round((Date.now() - S.lastOk)/1000));
+  $('#cNote').textContent = `שידור חי מ־ADS-B · קרא לפני ${age} שנ׳${vs}`
+    + (g.el > 60 ? ' · כמעט ישר מעליך' : '');
+  $('#cClose').style.display = S.selected ? 'grid' : 'none';
+}
+function renderList(){
+  const box = $('#list');
+  if (S.mode !== 'list'){ return; }
+  const gl = geomList();
+  if (!gl.length){
+    box.innerHTML = `<p class="small" style="text-align:center;margin-top:40px">${S.pos ? 'אין מטוסים שנקלטו בטווח כרגע. נסה שוב בעוד חצי דקה.' : 'ממתין למיקום…'}</p>`;
+    return;
+  }
+  const az = viewAz();
+  box.innerHTML = gl.map(g => {
+    const rel = norm360(g.brg - az);
+    const r = routeFor(g.p);
+    const rt = (r.o && r.d) ? `${esc(r.o.iata || r.o.city || '')} ← ${esc(r.d.iata || r.d.city || '')}` : '';
+    const sub = [r.airline, g.p.desc || g.p.type].filter(Boolean).join(' · ');
+    return `<div class="pl" data-hex="${esc(g.p.hex)}">
+      <div class="arw"><svg viewBox="0 0 24 24" style="transform:rotate(${rel}deg)">
+        <path d="M12 2 L19 20 L12 16 L5 20 Z" fill="#22d3ee"/></svg></div>
+      <div class="mid">
+        <div class="cs">${esc(g.p.call || g.p.hex.toUpperCase())}</div>
+        <div class="sub">${esc(sub || 'פרטים לא ידועים')}</div>
+        ${rt ? `<div class="rt">${rt}</div>` : ''}
+      </div>
+      <div class="right"><div class="km">${fmtKm(g.d)}</div><div class="el">${Math.round(g.el)}° בשמיים</div></div>
+    </div>`;
+  }).join('');
+  box.querySelectorAll('.pl').forEach(el => el.addEventListener('click', () => selectPlane(el.dataset.hex)));
+}
+function renderQuota(){
+  const t = $('#quotaText');
+  if (!t) return;
+  t.textContent = (S.quota != null ? `בקשות לפייד שנותרו היום: ${S.quota} מתוך ${S.quotaTotal || 100}. ` : '')
+    + 'הפייד החינמי מאפשר בקשה אחת כל 10 שניות.';
+}
+
+/* ================= modes / UI ================= */
+function setMode(m){
+  S.mode = m;
+  $('#sky').style.display = m === 'sky' ? 'block' : 'none';
+  $('#radar').style.display = m === 'radar' ? 'block' : 'none';
+  $('#list').style.display = m === 'list' ? 'block' : 'none';
+  document.querySelectorAll('#modes button').forEach(b => b.classList.toggle('on', b.dataset.mode === m));
+  if (m === 'list') renderList(); else if (m === 'sky') updateCard();
+  if (m === 'sky' && S.selected) updateCard();
+}
+function openSettings(v){
+  $('#settings').classList.toggle('on', v);
+  if (v) renderLocState();
+}
+function fillCities(){
+  const sel = $('#citySel');
+  CITIES.forEach(([name, lat, lon]) => {
+    const o = document.createElement('option');
+    o.value = lat + ',' + lon; o.textContent = name; sel.appendChild(o);
+  });
+  sel.addEventListener('change', () => {
+    if (!sel.value) return;
+    const [la, lo] = sel.value.split(',').map(Number);
+    setPos(la, lo, {manual:true, label: sel.options[sel.selectedIndex].text});
+    S.planes = []; S.lastOk = 0; poll(); toast('מיקום ידני: ' + sel.options[sel.selectedIndex].text);
+  });
+  $('#latlon').addEventListener('change', () => {
+    const m = $('#latlon').value.split(/[,\s]+/).map(Number);
+    if (m.length >= 2 && isFinite(m[0]) && isFinite(m[1]) && Math.abs(m[0]) <= 90 && Math.abs(m[1]) <= 180){
+      setPos(m[0], m[1], {manual:true, label:'קואורדינטות'});
+      S.planes = []; S.lastOk = 0; poll();
+    } else toast('קואורדינטות לא תקינות');
+  });
+}
+
+/* pointer: drag to aim, tap to select */
+let ptr = null;
+function wireSky(){
+  const c = $('#sky');
+  c.addEventListener('pointerdown', e => { ptr = {x:e.clientX, y:e.clientY, x0:e.clientX, y0:e.clientY, moved:false}; });
+  c.addEventListener('pointermove', e => {
+    if (!ptr) return;
+    const dx = e.clientX - ptr.x, dy = e.clientY - ptr.y;
+    if (Math.abs(e.clientX - ptr.x0) + Math.abs(e.clientY - ptr.y0) > 6) ptr.moved = true;
+    if (ptr.moved){
+      const pxd = c.clientWidth / S.fov;
+      S.hOff = norm360(S.hOff - dx/pxd);
+      S.eOff = clamp(S.eOff + dy/pxd, -60, 90);
+      ptr.x = e.clientX; ptr.y = e.clientY;
+    }
+  });
+  c.addEventListener('pointerup', e => {
+    if (ptr && !ptr.moved) pickAt(e.clientX, e.clientY);
+    ptr = null;
+  });
+  c.addEventListener('pointercancel', () => { ptr = null; });
+}
+function pickAt(sx, sy){
+  const c = $('#sky');
+  const w = c.clientWidth, h = c.clientHeight;
+  const az = viewAz(), el = viewEl(), pxd = w / S.fov, cx = w/2, cy = h/2;
+  let best = null, bestD = 46;
+  for (const g of geomList()){
+    const x = cx + norm180(g.brg - az)*pxd;
+    const y = cy - (g.el - el)*pxd;
+    const d = Math.hypot(x - sx, y - sy);
+    if (d < bestD){ bestD = d; best = g; }
+  }
+  if (best) selectPlane(best.p.hex);
+}
+
+/* ================= loop ================= */
+let raf = 0;
+function loop(){
+  raf = requestAnimationFrame(loop);
+  if (document.hidden) return;
+  if (S.mode === 'sky') drawSky();
+  else if (S.mode === 'radar') drawRadar();
+  setStatus();
+  if (S.mode !== 'list' && Math.random() < 0.05) updateCard();
+}
+
+/* ================= boot ================= */
+function boot(){
+  fillCities();
+  wireSky();
+  setMode('sky');
+  document.querySelectorAll('#modes button').forEach(b => b.addEventListener('click', () => setMode(b.dataset.mode)));
+  $('#settingsBtn').addEventListener('click', () => openSettings(true));
+  $('#settingsClose').addEventListener('click', () => openSettings(false));
+  $('#useGps').addEventListener('click', () => { startGeo(); toast('מבקש מיקום מהטלפון…'); });
+  $('#calibBtn').addEventListener('click', () => {
+    S.hbuf = []; S.hOff = 0; S.eOff = 0;
+    toast('סובב את הטלפון בצורת 8 שלוש פעמים, ואז חזור לכאן');
+  });
+  $('#nudgeOpen').addEventListener('click', () => $('#calibrow').classList.toggle('on'));
+  document.querySelectorAll('#calibrow [data-nudge]').forEach(b => b.addEventListener('click', () => {
+    const v = +b.dataset.nudge;
+    if (v === 0){ S.hOff = 0; S.eOff = 0; toast('הכיוון אופס'); }
+    else { S.hOff = norm360(S.hOff + v); toast('היסט כיוון: ' + Math.round(S.hOff) + '°'); }
+  }));
+  $('#fovRange').addEventListener('input', e => { S.fov = +e.target.value; });
+  $('#camBtn').addEventListener('click', () => { S.camera ? stopCamera() : startCamera(); });
+  $('#cameraToggle').addEventListener('click', () => { S.camera ? stopCamera() : startCamera(); });
+  $('#cClose').addEventListener('click', () => { S.selected = null; $('#card').classList.add('hide'); renderList(); });
+  $('#goBtn').addEventListener('click', () => {
+    $('#startScreen').classList.remove('on');
+    S.started = true;
+    startGeo(); startOrientation();
+    setTimeout(() => { if (S.pos) poll(); }, 1200);
+    if ('wakeLock' in navigator) navigator.wakeLock.request('screen').catch(() => {});
+  });
+  document.addEventListener('visibilitychange', () => { if (!document.hidden && S.started) poll(); });
+  setInterval(() => { if (S.started && !document.hidden) poll(); }, POLL_MS);
+
+  $('#explainText').textContent =
+    'כל מטוס באתר הזה הוא טיסה אמיתית שנקלטה עכשיו ברשת ADS-B קהילתית (avioadsb.org). '
+    + 'המיקום שלו מגיע מהשידור שלו, והאתר מחשב ממנו מרחק, כיוון וגובה בשמיים יחסית אליך. '
+    + 'הכיוון שאליו הטלפון מצביע מגיע מהמצפן שלו, ולכן הסימון על המסך מדויק בערך כמו המצפן. '
+    + 'המסלול (מאיפה לאן) מגיע ממאגר ציבורי של טיסות, ולכן הוא מתוכנן ולא בהכרח מה שקורה בפועל. '
+    + 'אין כאן שום מטוס דמו או המצאה.';
+
+  const q = new URLSearchParams(location.search);
+  if (q.has('lat') && q.has('lon')){
+    setPos(+q.get('lat'), +q.get('lon'), {manual:true, label:'מיקום מהקישור'});
+    $('#startScreen').classList.remove('on');
+    S.started = true;
+  }
+  renderQuota();
+  loop();
+}
+boot();
+</script>
+</body>
+</html>
