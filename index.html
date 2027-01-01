@@ -783,6 +783,8 @@ function routeHTML(p){
       + '</span>';
   }
   if (!p.call) return '<span style="color:#8fa3c4">אין אות קריאה בשידור, קשה לדעת מאיפה לאן</span>';
+  const c = routeCache[p.call];
+  if (!c) return '<span style="color:#8fa3c4">מחפש את המסלול…</span>';
   return '<span style="color:#8fa3c4">המסלול לא ידוע (לא כל טיסה נמצאת במאגר)</span>';
 }
 function selectPlane(hex){
