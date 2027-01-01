@@ -128,6 +128,7 @@ p{font-size:14px;line-height:1.6;color:#c7d7ee;margin:8px 0}
         <button data-mode="list">רשימה</button>
       </div>
       <div class="grow"></div>
+      <button class="iconbtn" id="refreshBtn" title="רענן עכשיו">⟳</button>
       <button class="iconbtn" id="cameraToggle" title="מצלמה">📷</button>
       <button class="iconbtn" id="settingsBtn" title="הגדרות">⚙</button>
     </div>
@@ -327,7 +328,7 @@ function setStatus(){
   el.textContent = txt;
   dot.className = cls;
   const h = S.heading == null ? null : norm360(S.heading + S.hOff);
-  $('#hdeg').textContent = h == null ? '--' : Math.round(h);
+  $('#hdeg').textContent = h == null ? '--' : (S.headingAbs ? Math.round(h) : '~' + Math.round(h));
   $('#hbadge').style.opacity = h == null ? .55 : 1;
 }
 
@@ -501,7 +502,8 @@ function applyFeed(json, t0){
 }
 
 /* route + airline lookup, cached, only for the planes nearest the top of the sky */
-const routeCache = JSON.parse(localStorage.getItem('ph_routes') || '{}');
+let routeCache = {};
+try { routeCache = JSON.parse(localStorage.getItem('ph_routes') || '{}') || {}; } catch(e){ routeCache = {}; }
 function saveRoutes(){
   const keys = Object.keys(routeCache);
   if (keys.length > 220){ keys.sort((a,b) => (routeCache[a].t||0) - (routeCache[b].t||0)); keys.slice(0, 60).forEach(k => delete routeCache[k]); }
@@ -574,6 +576,7 @@ function fit(c){
   }
   const ctx = c.getContext('2d');
   ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  ctx.direction = 'rtl';
   return {ctx, w, h};
 }
 function rr(ctx, x, y, w, h, r){
@@ -632,15 +635,25 @@ function drawSky(){
     return;
   }
 
-  const offscreen = [];
+  const offscreen = [], onscreen = [];
   for (const g of gl){
     const dAz = norm180(g.brg - az);
     const x = cx + dAz*pxd;
     const y = cy - (g.el - el)*pxd;
     const inX = x > 44 && x < w-44, inY = y > 90 && y < h-200;
-    if (inX && inY) drawMarker(ctx, g, x, y, g.p.hex === S.selected, w);
+    if (inX && inY) onscreen.push({g, x, y});
     else offscreen.push({g, dAz, x, y});
   }
+  // keep labels from stacking on top of each other
+  onscreen.sort((a, b) => a.y - b.y);
+  for (let i = 0; i < onscreen.length; i++){
+    for (let j = 0; j < i; j++){
+      if (Math.abs(onscreen[i].x - onscreen[j].x) < 84 && Math.abs(onscreen[i].y - onscreen[j].y) < 38){
+        onscreen[i].y = onscreen[j].y + 39;
+      }
+    }
+  }
+  for (const m of onscreen) drawMarker(ctx, m.g, m.x, m.y, m.g.p.hex === S.selected);
   // edge arrows for planes outside the frame
   for (const o of offscreen.slice(0, 8)){
     const ex = clamp(o.x, 40, w-40), ey = clamp(o.y, 96, h-210);
@@ -654,7 +667,7 @@ function drawSky(){
   }
 }
 
-function drawMarker(ctx, g, x, y, sel, w){
+function drawMarker(ctx, g, x, y, sel){
   const cs = g.p.call || g.p.hex.toUpperCase();
   const l2 = fmtKm(g.d) + ' · ' + NF.format(Math.round(g.altM/10)*10) + ' מ׳';
   ctx.textAlign = 'right'; ctx.textBaseline = 'middle';
@@ -734,7 +747,7 @@ function drawRadar(){
   ctx.beginPath(); ctx.arc(cx, cy, 5, 0, Math.PI*2); ctx.fillStyle = '#eaf2ff'; ctx.fill();
   ctx.beginPath(); ctx.arc(cx, cy, 10, 0, Math.PI*2); ctx.strokeStyle = 'rgba(234,242,255,.35)'; ctx.stroke();
   ctx.fillStyle = 'rgba(160,190,225,.75)'; ctx.font = '11px system-ui,sans-serif';
-  ctx.fillText('אתה כאן · למעלה ' + Math.round(az) + '°', cx, cy + 24);
+  ctx.fillText('אתה כאן · למעלה ' + Math.round(az) + '°', cx, cy + 34);
   if (!gl.length){
     ctx.fillStyle = 'rgba(200,220,245,.8)'; ctx.font = '600 13px system-ui,sans-serif';
     ctx.fillText(S.pos ? 'אין מטוסים בטווח כרגע' : 'ממתין למיקום…', cx, cy - R0 - 26);
@@ -753,9 +766,11 @@ function routeHTML(p){
   const r = routeFor(p);
   if (r.o && r.d){
     const on = r.o.city || r.o.name || r.o.iata || '', dn = r.d.city || r.d.name || r.d.iata || '';
-    return `<span>${esc(on)} <span style="color:#8fa3c4;font-size:11px">${esc(r.o.iata||'')}</span></span>`
-      + `<span class="arrow">←</span>`
-      + `<span>${esc(dn)} <span style="color:#8fa3c4;font-size:11px">${esc(r.d.iata||'')}</span></span>`;
+    return '<span dir="ltr" style="unicode-bidi:isolate">'
+      + `${esc(on)} <span style="color:#8fa3c4;font-size:11px">${esc(r.o.iata||'')}</span>`
+      + '<span style="color:#22d3ee;margin:0 6px">\u2192</span>'
+      + `${esc(dn)} <span style="color:#8fa3c4;font-size:11px">${esc(r.d.iata||'')}</span>`
+      + '</span>';
   }
   if (!p.call) return '<span style="color:#8fa3c4">אין אות קריאה בשידור, קשה לדעת מאיפה לאן</span>';
   return '<span style="color:#8fa3c4">המסלול לא ידוע (לא כל טיסה נמצאת במאגר)</span>';
@@ -803,7 +818,7 @@ function renderList(){
   box.innerHTML = gl.map(g => {
     const rel = norm360(g.brg - az);
     const r = routeFor(g.p);
-    const rt = (r.o && r.d) ? `${esc(r.o.iata || r.o.city || '')} ← ${esc(r.d.iata || r.d.city || '')}` : '';
+    const rt = (r.o && r.d) ? `<span dir="ltr" style="unicode-bidi:isolate">${esc(r.o.iata || r.o.city || '')} \u2192 ${esc(r.d.iata || r.d.city || '')}</span>` : '';
     const sub = [r.airline, g.p.desc || g.p.type].filter(Boolean).join(' · ');
     return `<div class="pl" data-hex="${esc(g.p.hex)}">
       <div class="arw"><svg viewBox="0 0 24 24" style="transform:rotate(${rel}deg)">
@@ -897,14 +912,15 @@ function pickAt(sx, sy){
 }
 
 /* ================= loop ================= */
-let raf = 0;
+let raf = 0, lastStatus = 0, lastCard = 0;
 function loop(){
   raf = requestAnimationFrame(loop);
   if (document.hidden) return;
   if (S.mode === 'sky') drawSky();
   else if (S.mode === 'radar') drawRadar();
-  setStatus();
-  if (S.mode !== 'list' && Math.random() < 0.05) updateCard();
+  const now = Date.now();
+  if (now - lastStatus > 500){ lastStatus = now; setStatus(); }
+  if (now - lastCard > 1000 && S.mode !== 'list' && !S.selected){ lastCard = now; updateCard(); }
 }
 
 /* ================= boot ================= */
@@ -914,6 +930,10 @@ function boot(){
   setMode('sky');
   document.querySelectorAll('#modes button').forEach(b => b.addEventListener('click', () => setMode(b.dataset.mode)));
   $('#settingsBtn').addEventListener('click', () => openSettings(true));
+  $('#refreshBtn').addEventListener('click', () => {
+    if (S.quota != null && S.quota <= 0){ toast('נגמרו הבקשות לפייד להיום'); return; }
+    S.blockedUntil = 0; poll(); toast('מרענן…');
+  });
   $('#settingsClose').addEventListener('click', () => openSettings(false));
   $('#useGps').addEventListener('click', () => { startGeo(); toast('מבקש מיקום מהטלפון…'); });
   $('#calibBtn').addEventListener('click', () => {
@@ -935,6 +955,8 @@ function boot(){
     S.started = true;
     startGeo(); startOrientation();
     setTimeout(() => { if (S.pos) poll(); }, 1200);
+    setTimeout(() => { if (!S.pos) { openSettings(true); toast('אין מיקום. אפשר לבחור עיר ידנית.'); } }, 8000);
+    setTimeout(() => { if (!S.headingAbs) toast('אין צפון אמיתי במצפן. אפשר לכוונן את הכיוון ביד.'); }, 9000);
     if ('wakeLock' in navigator) navigator.wakeLock.request('screen').catch(() => {});
   });
   document.addEventListener('visibilitychange', () => { if (!document.hidden && S.started) poll(); });
