@@ -261,7 +261,7 @@ const AIRLINES = {
   SWR:'סוויס', AUA:'אוסטריאן', LOT:'LOT', AZA:'ITA איירווייז', IBE:'איבריה',
   AAL:'אמריקן איירליינס', DAL:'דלתא', UAL:'יונייטד', CPA:'קתאי', SIA:'סינגפור איירליינס',
   TAR:'טוניסאייר', RAM:'רויאל אייר מרוק', AEE:'אג׳יאן', GSW:'גאלף אייר', ABY:'אייר ערביה',
-  JZR:'ג׳זירה איירווייז', KNE:'פליינאס', NMA:'ניל אייר', MSC:'אייר קיירו', TVF:'טראנסאוויה'
+  JZR:'ג׳זירה איירווייז', KNE:'פליינאס', NMA:'ניל אייר', MSC:'אייר קיירו', TVF:'טראנסאוויה', ICL:'CAL קרגו איירליינס'
 };
 const DIRS = ['צפון','צפון-מזרח','מזרח','דרום-מזרח','דרום','דרום-מערב','מערב','צפון-מערב'];
 
@@ -512,14 +512,20 @@ function saveRoutes(){
   try{ localStorage.setItem('ph_routes', JSON.stringify(routeCache)); }catch(e){}
 }
 let enriching = false;
+function routeNeedsFetch(cs){
+  const c = routeCache[cs];
+  if (!c) return true;
+  if (c.failed && (c.tries || 0) < 2 && Date.now() - (c.t || 0) > 45000) return true;
+  return false;
+}
 async function enrichTop(){
   if (enriching || !S.pos) return;
-  const top = geomList().slice(0, 10).filter(g => g.p.call && !routeCache[g.p.call]);
+  const top = geomList().slice(0, 10).filter(g => g.p.call && routeNeedsFetch(g.p.call));
   if (!top.length) return;
   enriching = true;
   for (const g of top){
     const cs = g.p.call;
-    if (routeCache[cs]) continue;
+    if (!routeNeedsFetch(cs)) continue;
     try{
       const r = await fetch(ENRICH + encodeURIComponent(cs), {cache:'force-cache'});
       const j = await r.json();
@@ -535,7 +541,10 @@ async function enrichTop(){
       } else {
         routeCache[cs] = {none:true, t:Date.now()};
       }
-    }catch(e){ /* leave for next round */ }
+    }catch(e){
+      const prev = routeCache[cs] || {};
+      routeCache[cs] = {failed:true, tries:(prev.tries || 0) + 1, t:Date.now()};
+    }
     await new Promise(r => setTimeout(r, 120));
   }
   enriching = false; saveRoutes();
@@ -785,6 +794,7 @@ function routeHTML(p){
   if (!p.call) return '<span style="color:#8fa3c4">אין אות קריאה בשידור, קשה לדעת מאיפה לאן</span>';
   const c = routeCache[p.call];
   if (!c) return '<span style="color:#8fa3c4">מחפש את המסלול…</span>';
+  if (c.failed) return `<span style="color:#8fa3c4">${(c.tries || 0) >= 2 ? 'לא הצלחתי להביא את המסלול כרגע' : 'מחפש את המסלול…'}</span>`;
   return '<span style="color:#8fa3c4">המסלול לא ידוע (לא כל טיסה נמצאת במאגר)</span>';
 }
 function selectPlane(hex){
