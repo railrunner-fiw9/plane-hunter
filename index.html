@@ -207,7 +207,7 @@ p{font-size:14px;line-height:1.6;color:#c7d7ee;margin:8px 0}
     </div>
     <div class="field">
       <label>או קואורדינטות</label>
-      <input id="latlon" inputmode="decimal" placeholder="32.061, 34.855">
+      <input id="latlon" inputmode="decimal" dir="ltr" style="text-align:left" placeholder="32.061, 34.855">
     </div>
     <button class="btn" id="useGps">נסה שוב מיקום אמיתי (GPS)</button>
 
@@ -381,6 +381,7 @@ function onOrient(e){
     S.heading = h;                                    // relative-only fallback
   }
   if (typeof e.beta === 'number' && isFinite(e.beta)){ S.beta = e.beta; S.tiltSeen = Date.now(); }
+  renderOriState();
   const ok = S.headingAbs ? 'ok' : (S.heading != null ? 'no' : 'no');
   $('#sOri').textContent = S.headingAbs ? 'מצפן אמיתי' : (S.heading != null ? 'ללא צפון' : 'לא זמין');
   $('#sOri').className = 's ' + ok;
@@ -859,9 +860,15 @@ function setMode(m){
   if (m === 'list') renderList(); else if (m === 'sky') updateCard();
   if (m === 'sky' && S.selected) updateCard();
 }
+function renderOriState(){
+  const el = $('#oriState'); if (!el) return;
+  el.textContent = S.headingAbs ? 'מצפן אמיתי פעיל, הכיוון על המסך מתעדכן אוטומטית.'
+    : S.heading != null ? 'יש מצפן אבל בלי צפון אמיתי, כייל אותו או כוונן ידנית.'
+    : 'אין נתוני מצפן בטלפון הזה. אפשר לכוונן את הכיוון ידנית.';
+}
 function openSettings(v){
   $('#settings').classList.toggle('on', v);
-  if (v) renderLocState();
+  if (v){ renderLocState(); renderOriState(); renderQuota(); }
 }
 function fillCities(){
   const sel = $('#citySel');
