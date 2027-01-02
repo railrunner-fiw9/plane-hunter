@@ -110,6 +110,25 @@ p{font-size:14px;line-height:1.6;color:#c7d7ee;margin:8px 0}
   opacity:0;transition:opacity .25s;pointer-events:none;max-width:88%;text-align:center;line-height:1.4}
 #toast.on{opacity:1}
 #cameraToggle.on{background:rgba(34,211,238,.18);border-color:rgba(34,211,238,.45)}
+/* ---------- album ---------- */
+#album{position:absolute;inset:calc(env(safe-area-inset-top) + 96px) 0 0 0;z-index:5;display:none;
+  overflow:auto;-webkit-overflow-scrolling:touch;padding:8px 12px 28px;background:linear-gradient(rgba(5,10,24,.94),rgba(5,10,24,.99))}
+#album.on{display:block}
+#album .alh{display:flex;align-items:baseline;gap:8px;margin:4px 2px 10px}
+#album .alh h2{margin:0;font-size:17px}
+#album .alh .n{font-size:12px;color:#8fa3c4}
+.badges{display:flex;gap:6px;flex-wrap:wrap;margin:0 2px 12px}
+.badge{font-size:11px;padding:5px 9px;border-radius:999px;border:1px solid var(--line);background:rgba(255,255,255,.04);color:#8fa3c4}
+.badge.got{border-color:rgba(34,211,238,.45);background:rgba(34,211,238,.14);color:#dffaff}
+.agrid{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:8px}
+.acard{border:1px solid var(--line);border-radius:13px;padding:9px 10px;background:rgba(255,255,255,.045);
+  display:flex;flex-direction:column;gap:3px;min-height:74px}
+.acard .ai{font-size:17px;line-height:1}
+.acard .an{font-size:12.5px;font-weight:700;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.acard .ac{font-size:10.5px;color:#8fa3c4}
+.acard .am{font-size:10px;color:#6f86a8}
+.acard.fresh{border-color:rgba(34,211,238,.5);box-shadow:0 0 0 1px rgba(34,211,238,.18) inset}
+.anew{font-size:9.5px;color:#22d3ee;font-weight:700}
 @media (max-height:640px){#cCall{font-size:21px}#cStats .stat{padding:5px 8px}}
 </style>
 </head>
@@ -126,6 +145,7 @@ p{font-size:14px;line-height:1.6;color:#c7d7ee;margin:8px 0}
         <button data-mode="sky" class="on">שמיים</button>
         <button data-mode="radar">מכ״ם</button>
         <button data-mode="list">רשימה</button>
+        <button data-mode="album">אוסף <b id="albCount">0</b></button>
       </div>
       <div class="grow"></div>
       <button class="iconbtn" id="refreshBtn" title="רענן עכשיו">⟳</button>
@@ -149,6 +169,8 @@ p{font-size:14px;line-height:1.6;color:#c7d7ee;margin:8px 0}
   </div>
 
   <div id="list"></div>
+
+  <div id="album"></div>
 
   <div id="card" class="hide">
     <button id="cClose">✕</button>
@@ -494,6 +516,7 @@ function applyFeed(json, t0){
   }
   S.planes = out;
   S.fixAt = t0;
+  collectSeen();
   enrichTop();
   if (S.selected){
     const still = S.planes.find(p => p.hex === S.selected);
@@ -862,14 +885,141 @@ function renderQuota(){
     + 'הפייד החינמי מאפשר בקשה אחת כל 10 שניות.';
 }
 
+
+/* ================= plane album (collection) ================= */
+/* Every aircraft type he has seen gets collected, with counts and first/last sighting.
+   Everything here comes from the type the aircraft itself broadcast; nothing is invented. */
+let album = {};
+try { album = JSON.parse(localStorage.getItem('ph_album') || '{}') || {}; } catch (e) { album = {}; }
+let albumFresh = {};          // keys added in this session, highlighted for a moment
+let albumSaveT = 0;
+
+const CAT = {
+  heavy: { he: 'רחב גוף', ico: '🌍' },
+  narrow: { he: 'צר גוף', ico: '✈️' },
+  turbo: { he: 'מדחף', ico: '🛩' },
+  biz: { he: 'מטוס מנהלים', ico: '🧳' },
+  heli: { he: 'מסוק', ico: '🚁' },
+  cargo: { he: 'מטען', ico: '📦' },
+  other: { he: 'כללי', ico: '❓' }
+};
+
+function planeCat(p) {
+  const s = ((p.desc || '') + ' ' + (p.type || '')).toLowerCase();
+  if (/helicop|robinson r|bell 2|airbus h|ec1|as3/.test(s)) return 'heli';
+  if (/cargo|freighter|b74f|b76f|md11|a30f/.test(s)) return 'cargo';
+  if (/cessna|piper|cirrus|gulfstream|challenger|falcon|learjet|global \d|phenom|pc-?12|tbm/.test(s)) return 'biz';
+  if (/b7[4-8]\d|a3[3-8]\d|boeing 7[4-8]7|747|777|787|a380|a350|a330|il-?96|an-?124/.test(s)) return 'heavy';
+  if (/atr|dash ?8|q400|saab 340|pc-?24|turboprop/.test(s)) return 'turbo';
+  if (/a2\d\d|a3[12]\d|b73|b75|bcs|crj|e1[79]|e2[0-9]|md8|sukhoi|embraer/.test(s)) return 'narrow';
+  return 'other';
+}
+
+function planeLabel(p) {
+  const d = (p.desc || '').trim();
+  const t = (p.type || '').trim().toUpperCase();
+  if (d && t && d.toUpperCase() !== t) return d + ' (' + t + ')';
+  return d || t || '';
+}
+
+function planeKey(p) {
+  const t = (p.type || '').trim().toUpperCase();
+  if (t) return t;
+  const d = (p.desc || '').trim().toUpperCase();
+  return d || '';
+}
+
+function saveAlbum() {
+  const now = Date.now();
+  if (now - albumSaveT < 4000) return;
+  albumSaveT = now;
+  const keys = Object.keys(album);
+  if (keys.length > 500) {
+    keys.sort((a, b) => album[a].last - album[b].last).slice(0, 100).forEach(k => delete album[k]);
+  }
+  try { localStorage.setItem('ph_album', JSON.stringify(album)); } catch (e) {}
+}
+
+function collectSeen() {
+  const now = Date.now();
+  let fresh = [];
+  for (const p of S.planes) {
+    const k = planeKey(p);
+    if (!k || k.length < 2) continue;
+    const rec = album[k];
+    if (!rec) {
+      album[k] = { label: planeLabel(p), cat: planeCat(p), n: 1, first: now, last: now, bestAlt: Math.round(p.alt || 0), call: p.call || '' };
+      fresh.push(album[k].label || k);
+    } else {
+      rec.n++;
+      rec.last = now;
+      if ((p.alt || 0) > (rec.bestAlt || 0)) rec.bestAlt = Math.round(p.alt);
+      if (!rec.label) rec.label = planeLabel(p);
+    }
+  }
+  if (fresh.length) {
+    fresh.slice(0, 3).forEach(l => { albumFresh[l] = now; });
+    toast(fresh.length === 1 ? 'סוג חדש באוסף: ' + fresh[0] : fresh.length + ' סוגים חדשים באוסף: ' + fresh.slice(0, 2).join(', '));
+    if (S.mode === 'album') renderAlbum();
+  }
+  const cnt = Object.keys(album).length;
+  const cb = $('#albCount'); if (cb) cb.textContent = cnt;
+  saveAlbum();
+}
+
+const BADGES = [
+  { n: 1, he: 'הראשון באוסף' },
+  { n: 5, he: '5 סוגים' },
+  { n: 10, he: '10 סוגים' },
+  { n: 20, he: '20 סוגים' },
+  { n: 40, he: '40 סוגים' },
+  { n: 80, he: '80 סוגים' }
+];
+
+function renderAlbum() {
+  const box = $('#album');
+  if (!box) return;
+  const keys = Object.keys(album);
+  const total = keys.reduce((s, k) => s + (album[k].n || 0), 0);
+  const heavy = keys.filter(k => album[k].cat === 'heavy').length;
+  const heli = keys.filter(k => album[k].cat === 'heli').length;
+  const biz = keys.filter(k => album[k].cat === 'biz').length;
+  const now = Date.now();
+  const badgeHtml = BADGES.map(b => {
+    const got = keys.length >= b.n;
+    return `<span class="badge ${got ? 'got' : ''}">${got ? '✓ ' : '🔒 '}${b.he}</span>`;
+  }).join('');
+  const cards = keys
+    .sort((a, b) => (album[b].last || 0) - (album[a].last || 0))
+    .map(k => {
+      const r = album[k];
+      const c = CAT[r.cat] || CAT.other;
+      const fresh = albumFresh[r.label] && now - albumFresh[r.label] < 120000;
+      const first = new Date(r.first || now);
+      return `<div class="acard ${fresh ? 'fresh' : ''}">
+        <span class="ai">${c.ico}</span>
+        <span class="an">${esc(r.label || k)}</span>
+        <span class="ac">${c.he} · נצפה ${r.n}×</span>
+        <span class="am">גובה שיא ${Math.round((r.bestAlt || 0) * 0.3048 / 10) * 10} מ׳ · ראשון ${first.getDate()}.${first.getMonth() + 1}${fresh ? ' · <span class="anew">חדש</span>' : ''}</span>
+      </div>`;
+    }).join('');
+  box.innerHTML = `<div class="alh"><h2>האוסף שלי</h2><span class="n">${keys.length} סוגי מטוסים · ${total} תצפיות</span></div>
+    <div class="badges">${badgeHtml}</div>
+    <p class="small" style="margin:0 2px 10px;color:#8fa3c4;font-size:11px">כל סוג מטוס שהמכ״ם קלט נכנס לאוסף אוטומטית: ${heavy} רחבי גוף · ${biz} מנהלים · ${heli} מסוקים. הסיווג לפי הדגם שהמטוס עצמו משדר.</p>
+    ${keys.length ? `<div class="agrid">${cards}</div>` : '<p class="small" style="text-align:center;margin-top:30px;color:#8fa3c4">האוסף ריק. ברגע שהמכ״ם יקלוט מטוסים, כל סוג יופיע כאן ויישמר לטלפון הזה.</p>'}`;
+}
+
 /* ================= modes / UI ================= */
 function setMode(m){
   S.mode = m;
   $('#sky').style.display = m === 'sky' ? 'block' : 'none';
   $('#radar').style.display = m === 'radar' ? 'block' : 'none';
   $('#list').style.display = m === 'list' ? 'block' : 'none';
+  const al = $('#album'); if (al) al.classList.toggle('on', m === 'album');
+  if (m === 'album') $('#card').classList.add('hide');
   document.querySelectorAll('#modes button').forEach(b => b.classList.toggle('on', b.dataset.mode === m));
   if (m === 'list') renderList(); else if (m === 'sky') updateCard();
+  if (m === 'album') renderAlbum();
   if (m === 'sky' && S.selected) updateCard();
 }
 function renderOriState(){
@@ -956,6 +1106,7 @@ function boot(){
   fillCities();
   wireSky();
   setMode('sky');
+  { const cb = $('#albCount'); if (cb) cb.textContent = Object.keys(album).length; }
   document.querySelectorAll('#modes button').forEach(b => b.addEventListener('click', () => setMode(b.dataset.mode)));
   $('#settingsBtn').addEventListener('click', () => openSettings(true));
   $('#refreshBtn').addEventListener('click', () => {
@@ -1007,6 +1158,7 @@ function boot(){
   loop();
 }
 boot();
+window.__ph = { S, collectSeen, renderAlbum, setMode, album: () => album, applyFeed };
 </script>
 </body>
 </html>
